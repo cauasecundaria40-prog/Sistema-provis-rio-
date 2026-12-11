@@ -1038,7 +1038,6 @@
             }
           });
           var colorDone = colorSkus.length > 0 && colorCheckedCount === colorSkus.length;
-          var hex = getColorHex(c.color);
 
           html.push('<tr class="' + (colorDone ? 'color-done' : '') + '">');
           html.push(
@@ -1048,7 +1047,6 @@
           );
           html.push(
             '<td class="dapic-col-color">' +
-            '  <span class="dapic-color-dot" style="background:' + escapeHtml(hex) + '"></span>' +
             '  <span class="dapic-color-name">' + escapeHtml(c.color) + '</span>' +
             '</td>'
           );

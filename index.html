@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="css/styles.css">
   <script src="js/data.js" defer></script>
   <script src="js/engine.js" defer></script>
+  <script src="js/history.js" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/pedidos.js" defer></script>
   <script src="js/dapic.js" defer></script>
@@ -48,6 +49,8 @@
         <div class="strip-left">
           <label for="categorySelect" class="strip-label">Categoria</label>
           <select id="categorySelect" class="strip-select"></select>
+          <label for="modelNameInput" class="strip-label">Modelo</label>
+          <input type="text" id="modelNameInput" class="strip-model-input" placeholder="Ex: Short Francielly" autocomplete="off">
         </div>
 
         <div class="strip-badges" id="stripBadges">
@@ -58,6 +61,10 @@
         </div>
 
         <div class="strip-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveSeparation">💾 Salvar separação</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOpenHistory">
+            🗂️ Salvas <span class="saved-count-badge hidden" id="savedSeparationsCount">0</span>
+          </button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnEditStores">⚙️ Pesos (17 lojas)</button>
           <button type="button" class="btn btn-ghost btn-sm" id="btnClearBatch">🧹 Zerar qtds</button>
         </div>
@@ -80,8 +87,7 @@
         <div class="quick-color-panel hidden" id="quickColorPanel">
           <div class="swatch-list" id="swatchList"></div>
           <div class="custom-color-row">
-            <input type="color" id="customColorHex" value="#6D4C41" title="Cor personalizada">
-            <input type="text" id="customColorName" placeholder="Ou digite o nome da cor (ex: Aveia, Marsala...)">
+            <input type="text" id="customColorName" placeholder="Ou digite o nome da cor (ex: Preto, Aveia, Marsala...)">
             <button type="button" class="btn btn-sm btn-primary" id="btnConfirmAddColor">Adicionar</button>
             <button type="button" class="btn btn-sm btn-ghost" id="btnCancelAddColor">Fechar</button>
           </div>
@@ -264,12 +270,12 @@
 
     <!-- MÓDULO 4: PEDIDOS DAS LOJAS & LEMBRETES (WHATSAPP) -->
     <section id="module-pedidos" class="module-section">
-      <!-- Card 1: Entrada Rápida (WhatsApp) -->
+      <!-- Card 1: Entrada Rápida (WhatsApp ou Lembrete) -->
       <section class="card ped-entry-card">
         <div class="card-header">
           <div>
-            <h3>1. Anotar Pedido do WhatsApp</h3>
-            <p class="card-subtitle">Selecione a loja, digite ou cole o pedido (áudio/texto) e pressione <strong>Enter</strong>. Para várias linhas, cole tudo de uma vez.</p>
+            <h3>1. Anotar Pedido do WhatsApp ou Lembrete do Estoque</h3>
+            <p class="card-subtitle">Selecione uma loja ou <strong>Lembrete do Estoque</strong>, digite/cole o texto e pressione <strong>Enter</strong>.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btnOpenDeliverySchedule">
             🚚 Dias de Entrega (17 lojas)
@@ -285,6 +291,7 @@
           <button type="button" class="ped-type-pill active" data-ped-type="peca">👗 Peça</button>
           <button type="button" class="ped-type-pill" data-ped-type="sacola">🛍️ Sacola</button>
           <button type="button" class="ped-type-pill" data-ped-type="brinde">🎁 Brinde</button>
+          <button type="button" class="ped-type-pill" data-ped-type="lembrete">📌 Lembrete</button>
           <button type="button" class="ped-type-pill" data-ped-type="outro">📦 Outro</button>
         </div>
 
@@ -297,7 +304,7 @@
         </div>
 
         <div class="ped-date-wrap hidden" id="pedidoDateWrap">
-          <label for="pedidoCustomDate">Data/Hora em que a loja pediu:</label>
+          <label for="pedidoCustomDate" id="pedidoDateLabel">Data/Hora do pedido/lembrete:</label>
           <input type="datetime-local" id="pedidoCustomDate">
           <button type="button" class="btn btn-xs btn-ghost" id="btnResetPedidoDateNow">Usar Agora</button>
         </div>
@@ -436,6 +443,66 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-primary" id="btnDoneDeliverySchedule">Concluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SEPARAÇÕES SALVAS (HISTÓRICO 15 DIAS) -->
+  <div class="modal-backdrop hidden" id="savedSeparationsModal" role="dialog" aria-modal="true" aria-labelledby="savedModalTitle">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="savedModalTitle">Separações Salvas (últimos 15 dias)</h3>
+          <p class="modal-sub">Consulte exatamente quantas peças de cada cor foram para cada loja. Registros com mais de 15 dias são removidos automaticamente.</p>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseSavedModal" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Lista de modelos salvos -->
+        <div id="savedListView">
+          <div class="saved-search-bar">
+            <input type="search" id="savedSearchInput" class="saved-search-input" placeholder="🔍 Buscar por modelo, loja ou cor..." autocomplete="off">
+          </div>
+          <div id="savedListContainer" class="saved-list"></div>
+        </div>
+
+        <!-- Detalhe de um modelo salvo -->
+        <div id="savedDetailView" class="hidden">
+          <div class="saved-detail-bar">
+            <div class="saved-detail-info">
+              <button type="button" class="btn btn-xs btn-secondary" id="btnBackToSavedList">◀ Voltar</button>
+              <div>
+                <h4 id="savedDetailTitle"></h4>
+                <div id="savedDetailMeta" class="saved-detail-meta"></div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnLoadSavedToWorkbench">↩ Carregar na bancada</button>
+          </div>
+
+          <div class="saved-detail-filters">
+            <div class="saved-filter-controls">
+              <div class="saved-filter-group">
+                <label for="savedDetailStoreFilter">Filtrar Loja</label>
+                <select id="savedDetailStoreFilter"></select>
+              </div>
+              <div class="saved-filter-group">
+                <label for="savedDetailColorFilter">Filtrar Cor</label>
+                <select id="savedDetailColorFilter"></select>
+              </div>
+            </div>
+
+            <div class="view-toggle" id="savedDetailViewToggle" role="group" aria-label="Modo de visualização do histórico">
+              <button type="button" class="view-btn active" data-saved-view="romaneio">Romaneio por Loja</button>
+              <button type="button" class="view-btn" data-saved-view="matrix">Matriz Loja × Cor</button>
+            </div>
+          </div>
+
+          <div id="savedDetailContent"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="saved-retention-note">Guardadas automaticamente por 15 dias</span>
+        <button type="button" class="btn btn-primary" id="btnDoneSavedModal">Fechar</button>
       </div>
     </div>
   </div>

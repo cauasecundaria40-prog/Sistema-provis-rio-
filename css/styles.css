@@ -2356,3 +2356,274 @@ table {
     gap: 6px;
   }
 }
+
+/* ==================== Modelo, Separações Salvas & Lembretes Estoque ==================== */
+.strip-model-input {
+  min-width: 190px;
+  font-weight: 600;
+}
+
+.input-attention {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.16) !important;
+}
+
+.saved-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: var(--primary);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.modal-dialog.modal-xl {
+  max-width: 980px;
+  width: 95vw;
+}
+
+.saved-search-bar {
+  margin-bottom: 0.85rem;
+}
+
+.saved-search-input {
+  width: 100%;
+}
+
+.saved-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.saved-item-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1rem;
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.saved-item-card:hover {
+  border-color: var(--primary);
+  box-shadow: var(--shadow);
+}
+
+.saved-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.saved-item-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.saved-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.saved-item-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.saved-item-cat {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.saved-expire-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: #92400e;
+}
+
+.saved-item-meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.saved-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.saved-color-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.saved-color-chip {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: #1e40af;
+}
+
+.saved-empty-state {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--text-muted);
+}
+
+.saved-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.saved-detail-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.saved-detail-info h4 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.saved-detail-meta {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.saved-detail-filters {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.saved-filter-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.saved-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.saved-filter-group label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.saved-highlight-banner {
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-sm);
+  margin-bottom: 0.85rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.saved-retention-note {
+  margin-right: auto;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* Lembrete do Estoque (Pedidos & Lembretes) */
+.ped-store-pill.is-stock-reminder {
+  border-style: dashed;
+  border-color: #d97706;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.ped-store-pill.is-stock-reminder:hover {
+  background: #fef3c7;
+  border-color: #b45309;
+}
+
+.ped-store-pill.is-stock-reminder.active {
+  border-style: solid;
+  background: #b45309;
+  border-color: #b45309;
+  color: #fff;
+}
+
+.malote-card.is-stock-card {
+  border-color: #f59e0b;
+}
+
+.malote-card.is-stock-card .malote-head {
+  background: #fffbeb;
+}
+
+.urgency-badge.urgency-stock {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.stock-origin-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+@media (max-width: 720px) {
+  .strip-model-input {
+    width: 100%;
+    min-width: 0;
+  }
+  .saved-detail-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

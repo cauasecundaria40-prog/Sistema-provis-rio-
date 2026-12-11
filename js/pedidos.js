@@ -7,6 +7,14 @@
 
   const ORDERS_STORAGE_KEY = 'joelik_pedidos_whatsapp_v1';
   const SCHEDULES_STORAGE_KEY = 'joelik_delivery_schedules_v1';
+  const STOCK_REMINDER_STORE = 'LEMBRETE DO ESTOQUE';
+
+  function isStockReminder(storeOrItem) {
+    const target = typeof storeOrItem === 'string'
+      ? storeOrItem
+      : storeOrItem && storeOrItem.store;
+    return target === STOCK_REMINDER_STORE;
+  }
 
   const DAY_NAMES_SHORT = {
     0: 'Dom',
@@ -32,6 +40,7 @@
     peca: { label: 'Peça', icon: '👗' },
     sacola: { label: 'Sacola', icon: '🛍️' },
     brinde: { label: 'Brinde', icon: '🎁' },
+    lembrete: { label: 'Lembrete', icon: '📌' },
     outro: { label: 'Outro', icon: '📦' },
   };
 
@@ -178,8 +187,9 @@
     const decorated = (groups || []).map((g) => {
       const pendingItems = (g.items || []).filter((i) => i.status === 'pending');
       const pendingCount = pendingItems.length;
-      const nextDel = computeNextDelivery(schedules && schedules[g.store], now);
-      const offsetDays = nextDel ? nextDel.offsetDays : Infinity;
+      const isStock = isStockReminder(g.store);
+      const nextDel = isStock ? null : computeNextDelivery(schedules && schedules[g.store], now);
+      const offsetDays = isStock ? 1.5 : nextDel ? nextDel.offsetDays : Infinity;
 
       let oldestPendingMs = Infinity;
       pendingItems.forEach((i) => {
@@ -189,6 +199,7 @@
 
       return {
         group: g,
+        isStock,
         pendingCount,
         offsetDays,
         oldestPendingMs,
@@ -317,6 +328,7 @@
       }
 
       const hasTodayUrgent = pendingOrders.some((o) => {
+        if (isStockReminder(o)) return false;
         const nextDel = computeNextDelivery(ordersState.schedules[o.store], now);
         return nextDel && nextDel.urgency === 'today';
       });
@@ -338,7 +350,24 @@
         }
       });
 
-      wrap.innerHTML = stores
+      const stockSel = isStockReminder(ordersState.selectedStore);
+      const stockPending = pendingByStore[STOCK_REMINDER_STORE] || 0;
+      const stockCls = [
+        'ped-store-pill',
+        'is-stock-reminder',
+        stockSel ? 'active' : '',
+        stockPending > 0 ? 'has-pending' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const stockPillHtml = `
+        <button type="button" class="${stockCls}" data-ped-store="${STOCK_REMINDER_STORE}">
+          <span>📌 Lembrete do Estoque</span>
+          ${stockPending > 0 ? `<span class="ped-pill-count">${stockPending}</span>` : ''}
+        </button>`;
+
+      const storesHtml = stores
         .map((store) => {
           const isSel = ordersState.selectedStore === store;
           const pCount = pendingByStore[store] || 0;
@@ -353,6 +382,8 @@
         })
         .join('');
 
+      wrap.innerHTML = stockPillHtml + storesHtml;
+
       renderTargetStoreInfo();
     }
 
@@ -360,6 +391,23 @@
       const el = document.getElementById('pedidosTargetInfo');
       if (!el) return;
       const store = ordersState.selectedStore;
+      const inputEl = document.getElementById('pedidoInputText');
+      const dateLabelEl = document.getElementById('pedidoDateLabel');
+
+      if (isStockReminder(store)) {
+        el.innerHTML = `
+          <span class="target-store-label">Anotando: <strong>📌 Lembrete do Estoque</strong></span>
+          <span class="urgency-badge urgency-stock">Interno · Sem envio para loja</span>
+        `;
+        if (inputEl) {
+          inputEl.placeholder = 'Ex: Conferir colmeia AY-04, pedir sacolas M, separar devolução... (Enter para anotar)';
+        }
+        if (dateLabelEl) {
+          dateLabelEl.textContent = 'Data/Hora do lembrete:';
+        }
+        return;
+      }
+
       const sched = ordersState.schedules[store];
       const summary = formatScheduleSummary(sched);
       const nextDel = computeNextDelivery(sched, new Date());
@@ -378,6 +426,12 @@
         </button>
         ${nextHtml}
       `;
+      if (inputEl) {
+        inputEl.placeholder = 'Ex: Vestido Luciene tamanho M marrom 2 peças (Enter para anotar, Shift+Enter quebra linha)';
+      }
+      if (dateLabelEl) {
+        dateLabelEl.textContent = 'Data/Hora em que a loja pediu:';
+      }
     }
 
     function renderTypeBar() {
@@ -390,14 +444,16 @@
       const now = new Date();
       const activeItems = ordersState.orders.filter((o) => o.status !== 'sent');
       const pendingCount = activeItems.filter((o) => o.status === 'pending').length;
+      const stockCount = activeItems.filter((o) => isStockReminder(o)).length;
       const urgentStores = new Set();
       activeItems.forEach((o) => {
+        if (isStockReminder(o)) return;
         const nextDel = computeNextDelivery(ordersState.schedules[o.store], now);
         if (nextDel && (nextDel.urgency === 'today' || nextDel.urgency === 'tomorrow')) {
           urgentStores.add(o.store);
         }
       });
-      const urgentCount = activeItems.filter((o) => urgentStores.has(o.store)).length;
+      const urgentCount = activeItems.filter((o) => !isStockReminder(o) && urgentStores.has(o.store)).length;
       const sentCount = ordersState.orders.filter((o) => o.status === 'sent').length;
 
       const tabsEl = document.getElementById('pedidosFilterTabs');
@@ -406,11 +462,14 @@
           <button type="button" class="size-tab ${ordersState.filterTab === 'active' ? 'active' : ''}" data-ped-filter="active">
             Na Bancada (${activeItems.length}${pendingCount > 0 ? ` · ${pendingCount} pend.` : ''})
           </button>
+          <button type="button" class="size-tab ${ordersState.filterTab === 'stock' ? 'active' : ''}" data-ped-filter="stock">
+            📌 Estoque (${stockCount})
+          </button>
           <button type="button" class="size-tab ${ordersState.filterTab === 'urgent' ? 'active' : ''}" data-ped-filter="urgent">
             Urgentes Hoje/Amanhã (${urgentCount})
           </button>
           <button type="button" class="size-tab ${ordersState.filterTab === 'sent' ? 'active' : ''}" data-ped-filter="sent">
-            Enviados (${sentCount})
+            Concluídos / Enviados (${sentCount})
           </button>
         `;
       }
@@ -436,7 +495,10 @@
           if (o.status !== 'sent') return false;
         } else {
           if (o.status === 'sent') return false;
-          if (ordersState.filterTab === 'urgent') {
+          if (ordersState.filterTab === 'stock') {
+            if (!isStockReminder(o)) return false;
+          } else if (ordersState.filterTab === 'urgent') {
+            if (isStockReminder(o)) return false;
             const nextDel = computeNextDelivery(ordersState.schedules[o.store], now);
             if (!nextDel || (nextDel.urgency !== 'today' && nextDel.urgency !== 'tomorrow')) {
               return false;
@@ -457,12 +519,16 @@
       if (!container) return;
 
       if (items.length === 0) {
+        let emptyMsg = 'Nenhum pedido pendente na bancada! Quando chegar mensagem no WhatsApp, anote acima.';
+        if (ordersState.filterTab === 'urgent') {
+          emptyMsg = 'Nenhum pedido pendente com entrega para hoje ou amanhã.';
+        } else if (ordersState.filterTab === 'stock') {
+          emptyMsg = 'Nenhum lembrete do estoque pendente! Selecione "📌 Lembrete do Estoque" acima para anotar.';
+        }
         container.innerHTML = `
           <div class="ped-empty-state">
             <span class="ped-empty-icon">✅</span>
-            <p>${ordersState.filterTab === 'urgent'
-              ? 'Nenhum pedido pendente com entrega para hoje ou amanhã.'
-              : 'Nenhum pedido pendente na bancada! Quando chegar mensagem no WhatsApp, anote acima.'}</p>
+            <p>${emptyMsg}</p>
           </div>`;
         return;
       }
@@ -486,25 +552,30 @@
 
       container.innerHTML = sortedGroups
         .map((grp) => {
-          const sched = ordersState.schedules[grp.store];
-          const schedSummary = formatScheduleSummary(sched);
-          const nextDel = computeNextDelivery(sched, now);
+          const isStock = isStockReminder(grp.store);
+          const sched = isStock ? null : ordersState.schedules[grp.store];
+          const schedSummary = isStock ? '' : formatScheduleSummary(sched);
+          const nextDel = isStock ? null : computeNextDelivery(sched, now);
           const pendingCount = grp.items.filter((i) => i.status === 'pending').length;
           const sepCount = grp.items.filter((i) => i.status === 'separated').length;
 
-          const urgencyHtml = nextDel
-            ? `<span class="urgency-badge urgency-${nextDel.urgency}">${nextDel.urgency === 'today' ? '🚨 ' : nextDel.urgency === 'tomorrow' ? '⏰ ' : '📅 '}${escapeHtml(nextDel.label)}</span>`
-            : `<span class="urgency-badge urgency-none">Sem dia fixo</span>`;
+          const urgencyHtml = isStock
+            ? `<span class="urgency-badge urgency-stock">📌 Uso interno do estoque</span>`
+            : nextDel
+              ? `<span class="urgency-badge urgency-${nextDel.urgency}">${nextDel.urgency === 'today' ? '🚨 ' : nextDel.urgency === 'tomorrow' ? '⏰ ' : '📅 '}${escapeHtml(nextDel.label)}</span>`
+              : `<span class="urgency-badge urgency-none">Sem dia fixo</span>`;
 
           const rowsHtml = grp.items
             .map((item) => {
               const isSep = item.status === 'separated';
               const meta = TYPE_META[item.type] || TYPE_META.peca;
               const reqTime = formatRequestTimestamp(item.createdAt);
-              const sepStamp = isSep && item.separatedAt ? ` · ✓ Separado às ${formatShortTime(item.separatedAt)}` : '';
+              const reqPrefix = isStock ? 'Anotado' : 'Pedido';
+              const sepVerb = isStock ? 'Feito' : 'Separado';
+              const sepStamp = isSep && item.separatedAt ? ` · ✓ ${sepVerb} às ${formatShortTime(item.separatedAt)}` : '';
               return `
                 <div class="pedido-row ${isSep ? 'is-separated' : ''}" data-pedido-row="${escapeHtml(item.id)}">
-                  <button type="button" class="pedido-check-btn ${isSep ? 'checked' : ''}" data-toggle-pedido="${escapeHtml(item.id)}" aria-label="${isSep ? 'Desmarcar' : 'Riscar como separado'}">
+                  <button type="button" class="pedido-check-btn ${isSep ? 'checked' : ''}" data-toggle-pedido="${escapeHtml(item.id)}" aria-label="${isSep ? 'Desmarcar' : 'Riscar como feito'}">
                     ${isSep ? '✓' : ''}
                   </button>
                   <div class="pedido-row-body">
@@ -513,7 +584,7 @@
                       <span class="pedido-text" data-pedido-text="${escapeHtml(item.id)}">${escapeHtml(item.text)}</span>
                     </div>
                     <div class="pedido-row-meta">
-                      <span>Pedido: ${escapeHtml(reqTime)}${escapeHtml(sepStamp)}</span>
+                      <span>${reqPrefix}: ${escapeHtml(reqTime)}${escapeHtml(sepStamp)}</span>
                     </div>
                   </div>
                   <div class="pedido-row-actions">
@@ -524,14 +595,26 @@
             })
             .join('');
 
+          const headTitleHtml = isStock
+            ? `<h4>📌 Lembrete do Estoque</h4>`
+            : `<h4>${escapeHtml(grp.store)}</h4>
+               <button type="button" class="sched-inline-btn" data-open-sched-store="${escapeHtml(grp.store)}" title="Configurar dias de entrega">
+                 🚚 ${escapeHtml(schedSummary)}
+               </button>`;
+
+          const cardClass = [
+            'malote-card',
+            isStock ? 'is-stock-card' : '',
+            !isStock && nextDel && nextDel.urgency === 'today' && pendingCount > 0 ? 'is-urgent-today' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+
           return `
-            <article class="malote-card ${nextDel && nextDel.urgency === 'today' && pendingCount > 0 ? 'is-urgent-today' : ''}">
+            <article class="${cardClass}">
               <div class="malote-head">
                 <div class="malote-title-row">
-                  <h4>${escapeHtml(grp.store)}</h4>
-                  <button type="button" class="sched-inline-btn" data-open-sched-store="${escapeHtml(grp.store)}" title="Configurar dias de entrega">
-                    🚚 ${escapeHtml(schedSummary)}
-                  </button>
+                  ${headTitleHtml}
                 </div>
                 <div class="malote-urgency-row">${urgencyHtml}</div>
               </div>
@@ -540,17 +623,17 @@
 
               <div class="malote-foot">
                 <span class="malote-stats">
-                  <strong>${pendingCount}</strong> pendente${pendingCount === 1 ? '' : 's'} · <strong>${sepCount}</strong> riscado${sepCount === 1 ? '' : 's'}
+                  <strong>${pendingCount}</strong> pendente${pendingCount === 1 ? '' : 's'} · <strong>${sepCount}</strong> ${isStock ? 'feito' : 'riscado'}${sepCount === 1 ? '' : 's'}
                 </span>
                 <div class="malote-actions">
-                  <button type="button" class="btn btn-xs btn-ghost" data-copy-store="${escapeHtml(grp.store)}" title="Copiar resumo para WhatsApp">📋 Copiar</button>
+                  <button type="button" class="btn btn-xs btn-ghost" data-copy-store="${escapeHtml(grp.store)}" title="Copiar resumo">📋 Copiar</button>
                   ${
                     pendingCount > 0
-                      ? `<button type="button" class="btn btn-xs btn-secondary" data-mark-all-store="${escapeHtml(grp.store)}">✓ Riscar todos</button>`
+                      ? `<button type="button" class="btn btn-xs btn-secondary" data-mark-all-store="${escapeHtml(grp.store)}">${isStock ? '✓ Concluir todos' : '✓ Riscar todos'}</button>`
                       : ''
                   }
                   <button type="button" class="btn btn-xs btn-primary" data-dispatch-store="${escapeHtml(grp.store)}" ${sepCount === 0 ? 'disabled' : ''}>
-                    🚚 Despachar (${sepCount})
+                    ${isStock ? `✅ Arquivar (${sepCount})` : `🚚 Despachar (${sepCount})`}
                   </button>
                 </div>
               </div>
@@ -571,10 +654,12 @@
       const now = new Date();
       const sorted = [...items].sort((a, b) => {
         if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
-        const delA = computeNextDelivery(ordersState.schedules[a.store], now);
-        const delB = computeNextDelivery(ordersState.schedules[b.store], now);
-        const offA = delA ? delA.offsetDays : Infinity;
-        const offB = delB ? delB.offsetDays : Infinity;
+        const aStock = isStockReminder(a);
+        const bStock = isStockReminder(b);
+        const delA = aStock ? null : computeNextDelivery(ordersState.schedules[a.store], now);
+        const delB = bStock ? null : computeNextDelivery(ordersState.schedules[b.store], now);
+        const offA = aStock ? 1.5 : delA ? delA.offsetDays : Infinity;
+        const offB = bStock ? 1.5 : delB ? delB.offsetDays : Infinity;
         if (offA !== offB) return offA - offB;
         return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       });
@@ -585,9 +670,9 @@
             <thead>
               <tr>
                 <th style="width:46px;">Riscar</th>
-                <th>Loja</th>
+                <th>Loja / Origem</th>
                 <th>Próxima Entrega</th>
-                <th>Pedido</th>
+                <th>Pedido / Lembrete</th>
                 <th>Data do Pedido</th>
                 <th style="width:80px;">Ações</th>
               </tr>
@@ -596,11 +681,17 @@
               ${sorted
                 .map((item) => {
                   const isSep = item.status === 'separated';
+                  const isStock = isStockReminder(item);
                   const meta = TYPE_META[item.type] || TYPE_META.peca;
-                  const nextDel = computeNextDelivery(ordersState.schedules[item.store], now);
-                  const urgBadge = nextDel
-                    ? `<span class="urgency-badge urgency-${nextDel.urgency}">${escapeHtml(nextDel.label)}</span>`
-                    : `<span class="urgency-badge urgency-none">Sem dia fixo</span>`;
+                  const nextDel = isStock ? null : computeNextDelivery(ordersState.schedules[item.store], now);
+                  const urgBadge = isStock
+                    ? `<span class="urgency-badge urgency-stock">Interno</span>`
+                    : nextDel
+                      ? `<span class="urgency-badge urgency-${nextDel.urgency}">${escapeHtml(nextDel.label)}</span>`
+                      : `<span class="urgency-badge urgency-none">Sem dia fixo</span>`;
+                  const originCell = isStock
+                    ? `<span class="stock-origin-tag">📌 Estoque</span>`
+                    : `<strong>${escapeHtml(item.store)}</strong>`;
                   return `
                     <tr class="${isSep ? 'row-ped-separated' : ''}">
                       <td style="text-align:center;">
@@ -608,7 +699,7 @@
                           ${isSep ? '✓' : ''}
                         </button>
                       </td>
-                      <td><strong>${escapeHtml(item.store)}</strong></td>
+                      <td>${originCell}</td>
                       <td>${urgBadge}</td>
                       <td>
                         <span class="pedido-type-tag">${meta.icon} ${escapeHtml(meta.label)}</span>
@@ -634,7 +725,7 @@
       if (!container) return;
 
       if (items.length === 0) {
-        container.innerHTML = `<div class="ped-empty-state"><span class="ped-empty-icon">📦</span><p>Nenhum pedido despachado ainda.</p></div>`;
+        container.innerHTML = `<div class="ped-empty-state"><span class="ped-empty-icon">📦</span><p>Nenhum item concluído ou despachado ainda.</p></div>`;
         return;
       }
 
@@ -647,20 +738,24 @@
           <table class="matrix-table">
             <thead>
               <tr>
-                <th>Loja</th>
-                <th>Pedido</th>
+                <th>Loja / Origem</th>
+                <th>Pedido / Lembrete</th>
                 <th>Pedido em</th>
-                <th>Despachado em</th>
+                <th>Concluído / Enviado em</th>
                 <th>Ações</th>
               </tr>
             </thead>
             <tbody>
               ${sorted
                 .map((item) => {
+                  const isStock = isStockReminder(item);
                   const meta = TYPE_META[item.type] || TYPE_META.peca;
+                  const originCell = isStock
+                    ? `<span class="stock-origin-tag">📌 Estoque</span>`
+                    : `<strong>${escapeHtml(item.store)}</strong>`;
                   return `
                     <tr>
-                      <td><strong>${escapeHtml(item.store)}</strong></td>
+                      <td>${originCell}</td>
                       <td><span class="pedido-type-tag">${meta.icon} ${escapeHtml(meta.label)}</span> ${escapeHtml(item.text)}</td>
                       <td class="ped-date-cell">${escapeHtml(formatRequestTimestamp(item.createdAt))}</td>
                       <td class="ped-date-cell">${escapeHtml(formatRequestTimestamp(item.sentAt))}</td>
@@ -741,9 +836,20 @@
 
       saveOrders();
       textarea.value = '';
-      if (ordersState.filterTab === 'sent') ordersState.filterTab = 'active';
+      const isStock = isStockReminder(ordersState.selectedStore);
+      if (
+        ordersState.filterTab === 'sent' ||
+        (ordersState.filterTab === 'urgent' && isStock) ||
+        (ordersState.filterTab === 'stock' && !isStock)
+      ) {
+        ordersState.filterTab = 'active';
+      }
       renderPedidosBoard();
-      showToast(`${parsed.length} item(ns) anotado(s) para ${ordersState.selectedStore}.`);
+      showToast(
+        isStock
+          ? `${parsed.length} lembrete(s) anotado(s) no Estoque.`
+          : `${parsed.length} item(ns) anotado(s) para ${ordersState.selectedStore}.`
+      );
       textarea.focus();
     }
 
@@ -810,22 +916,25 @@
     function copyStoreOrdersToWhatsapp(storeName) {
       const storeOrders = ordersState.orders.filter((o) => o.store === storeName && o.status !== 'sent');
       if (storeOrders.length === 0) return;
-      const nextDel = computeNextDelivery(ordersState.schedules[storeName], new Date());
+      const isStock = isStockReminder(storeName);
+      const nextDel = isStock ? null : computeNextDelivery(ordersState.schedules[storeName], new Date());
       const lines = [];
-      lines.push(`📦 *PEDIDOS WHATSAPP — ${storeName}*`);
+      lines.push(isStock ? '📌 *LEMBRETES DO ESTOQUE*' : `📦 *PEDIDOS WHATSAPP — ${storeName}*`);
       if (nextDel) lines.push(`🚚 ${nextDel.label}`);
       lines.push('');
 
       storeOrders.forEach((o) => {
         const meta = TYPE_META[o.type] || TYPE_META.peca;
-        const mark = o.status === 'separated' ? '✅ [SEPARADO]' : '⏳ [PENDENTE]';
+        const doneMark = isStock ? '✅ [FEITO]' : '✅ [SEPARADO]';
+        const mark = o.status === 'separated' ? doneMark : '⏳ [PENDENTE]';
         lines.push(`${mark} ${meta.icon} ${o.text} (${formatRequestTimestamp(o.createdAt)})`);
       });
 
+      const copiedMsg = isStock ? 'Lembretes do Estoque copiados!' : `Resumo de ${storeName} copiado!`;
       const text = lines.join('\n');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(
-          () => showToast(`Resumo de ${storeName} copiado!`),
+          () => showToast(copiedMsg),
           () => fallbackCopyText(text, storeName)
         );
       } else {
@@ -842,7 +951,9 @@
       ta.select();
       try {
         document.execCommand('copy');
-        showToast(`Resumo de ${storeName} copiado!`);
+        showToast(
+          isStockReminder(storeName) ? 'Lembretes do Estoque copiados!' : `Resumo de ${storeName} copiado!`
+        );
       } catch (_) {
         showToast('Não foi possível copiar automaticamente.');
       }
@@ -897,7 +1008,16 @@
       document.getElementById('pedidosStoreSelector')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-ped-store]');
         if (!btn) return;
+        const prevIsStock = isStockReminder(ordersState.selectedStore);
         ordersState.selectedStore = btn.dataset.pedStore;
+        const nextIsStock = isStockReminder(ordersState.selectedStore);
+        if (nextIsStock && !prevIsStock) {
+          ordersState.selectedType = 'lembrete';
+          renderTypeBar();
+        } else if (!nextIsStock && prevIsStock && ordersState.selectedType === 'lembrete') {
+          ordersState.selectedType = 'peca';
+          renderTypeBar();
+        }
         renderStoreSelector();
         document.getElementById('pedidoInputText')?.focus();
       });
@@ -1056,7 +1176,11 @@
           if (moved > 0) {
             saveOrders();
             renderPedidosBoard();
-            showToast(`${moved} item(ns) despachado(s) para ${store}!`);
+            showToast(
+              isStockReminder(store)
+                ? `${moved} lembrete(s) do estoque concluído(s) e arquivado(s)!`
+                : `${moved} item(ns) despachado(s) para ${store}!`
+            );
           }
           return;
         }
@@ -1115,6 +1239,8 @@
   }
 
   const exported = {
+    STOCK_REMINDER_STORE,
+    isStockReminder,
     DEFAULT_SCHEDULES,
     TYPE_META,
     computeNextDelivery,

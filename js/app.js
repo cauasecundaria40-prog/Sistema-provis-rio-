@@ -3,10 +3,12 @@
 
   const DATA = window.JOELIK_DATA;
   const ENGINE = window.JOELIK_ENGINE;
+  const HISTORY = window.JOELIK_HISTORY;
   const DRAFT_KEY = 'joelik_distribuicao_draft_v2';
   const ACTIVE_MODULE_KEY = 'joelik_active_module_v1';
 
   let state = {
+    modelName: '',
     categoryId: 'blusas-viscose',
     sizes: ['P', 'M', 'G'],
     stores: [],
@@ -22,6 +24,11 @@
   let editingColorStoresId = null;
   let editingStoreName = null;
   let toastTimer = null;
+  let savedSearchQuery = '';
+  let viewingSeparationId = null;
+  let savedDetailStore = '';
+  let savedDetailColor = '';
+  let savedDetailMode = 'romaneio';
 
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -65,6 +72,7 @@
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.colors) && Array.isArray(parsed.sizes) && Array.isArray(parsed.stores)) {
           state = parsed;
+          if (typeof state.modelName !== 'string') state.modelName = '';
           if (!state.activeView) state.activeView = 'romaneio';
           if (!state.activeSizeTab) state.activeSizeTab = 'ALL';
           if (!state.storePrefs) state.storePrefs = {};
@@ -78,6 +86,7 @@
     }
 
     const base = clone(DATA.INITIAL_BATCH);
+    state.modelName = '';
     state.categoryId = base.categoryId;
     state.sizes = base.sizes;
     state.stores = DATA.buildStoresForCategory(base.categoryId);
@@ -183,8 +192,7 @@
     const wrap = document.getElementById('swatchList');
     wrap.innerHTML = DATA.COLOR_SWATCHES.map(
       (sw) => `
-      <button type="button" class="swatch-btn" data-name="${escapeHtml(sw.name)}" data-hex="${escapeHtml(sw.hex)}">
-        <span class="color-dot" style="background:${escapeHtml(sw.hex)}"></span>
+      <button type="button" class="swatch-btn" data-name="${escapeHtml(sw.name)}">
         ${escapeHtml(sw.name)}
       </button>`
     ).join('');
@@ -256,7 +264,6 @@
             <tr data-row-color="${escapeHtml(c.id)}">
               <td>
                 <div class="color-cell">
-                  <span class="color-dot" style="background:${escapeHtml(c.hex)}"></span>
                   <input type="text" class="color-name-input" data-color-name="${escapeHtml(c.id)}" value="${escapeHtml(c.name)}">
                 </div>
               </td>
@@ -330,6 +337,10 @@
 
   function renderStripSummary(fullRes) {
     document.getElementById('categorySelect').value = state.categoryId;
+    const modelEl = document.getElementById('modelNameInput');
+    if (modelEl && document.activeElement !== modelEl) {
+      modelEl.value = state.modelName || '';
+    }
     document.getElementById('sumProduced').textContent = fullRes.totalProduced;
     document.getElementById('sumDistributed').textContent = fullRes.totalDistributed;
 
@@ -345,8 +356,8 @@
   }
 
   function renderResultsToolbar(fullRes) {
-    // View toggle active state
-    document.querySelectorAll('.view-btn').forEach((btn) => {
+    // View toggle active state (scoped to Distribuição)
+    document.querySelectorAll('#module-distribuicao .view-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === state.activeView);
     });
 
@@ -403,7 +414,6 @@
         const active = c.id === state.activeColorId ? 'active' : '';
         return `
           <button type="button" class="color-tab-btn ${active}" data-select-color-tab="${escapeHtml(c.id)}">
-            <span class="color-dot" style="background:${escapeHtml(c.hex)}"></span>
             ${escapeHtml(c.name)} (${tot})
           </button>`;
       })
@@ -536,12 +546,7 @@
             if (rowSum === 0) return '';
             return `
               <tr>
-                <td>
-                  <span style="display:inline-flex;align-items:center;gap:0.35rem;">
-                    <span class="color-dot" style="background:${escapeHtml(c.hex)}"></span>
-                    ${escapeHtml(c.name)}
-                  </span>
-                </td>
+                <td><strong>${escapeHtml(c.name)}</strong></td>
                 ${perSize.map((v) => `<td class="num">${v}</td>`).join('')}
                 ${isAll ? `<td class="num"><strong>${rowSum}</strong></td>` : ''}
               </tr>`;
@@ -591,10 +596,7 @@
       .map(
         (c) => `
       <th class="num">
-        <span class="col-header-color">
-          <span class="color-dot" style="background:${escapeHtml(c.hex)}"></span>
-          ${escapeHtml(c.name)}
-        </span>
+        <span class="col-header-color">${escapeHtml(c.name)}</span>
       </th>`
       )
       .join('');
@@ -795,8 +797,7 @@
     const color = state.colors.find((c) => c.id === colorId);
     if (!color) return;
     editingColorStoresId = colorId;
-    document.getElementById('colorStoresTitle').innerHTML =
-      `<span class="color-dot" style="background:${escapeHtml(color.hex)};margin-right:6px;"></span> Lojas que recebem ${escapeHtml(color.name)}`;
+    document.getElementById('colorStoresTitle').textContent = `Lojas que recebem ${color.name}`;
     renderColorStoresGrid();
     document.getElementById('colorStoresModal').classList.remove('hidden');
   }
@@ -879,12 +880,7 @@
 
         return `
           <tr>
-            <td>
-              <span style="display:inline-flex;align-items:center;gap:0.4rem;font-weight:700;">
-                <span class="color-dot" style="background:${escapeHtml(c.hex)}"></span>
-                ${escapeHtml(c.name)}
-              </span>
-            </td>
+            <td><strong>${escapeHtml(c.name)}</strong></td>
             <td>
               <input type="checkbox" data-sc-color="${escapeHtml(c.id)}" ${wantsColor ? 'checked' : ''}>
             </td>
@@ -983,7 +979,7 @@
     input.addEventListener('blur', () => commit(false));
   }
 
-  function addColor(name, hex) {
+  function addColor(name) {
     const cleanName = name.trim();
     let baseId = cleanName
       .toLowerCase()
@@ -1007,7 +1003,6 @@
     state.colors.push({
       id: uniqueId,
       name: cleanName,
-      hex: hex || '#64748b',
       qtys,
       allowedStores: null,
     });
@@ -1022,6 +1017,13 @@
         const mod = btn.dataset.module;
         activateModule(mod);
       });
+    });
+
+    // Model name input
+    document.getElementById('modelNameInput').addEventListener('input', (e) => {
+      e.target.classList.remove('input-attention');
+      state.modelName = e.target.value;
+      persistDraft();
     });
 
     // Category select
@@ -1046,7 +1048,7 @@
       showToast('Quantidades zeradas.');
     });
 
-    // Quick color panel
+    // Quick color panel (names only, without painted swatches or color picker)
     document.getElementById('btnToggleColorPicker').addEventListener('click', () => {
       document.getElementById('quickColorPanel').classList.toggle('hidden');
     });
@@ -1056,21 +1058,27 @@
     document.getElementById('swatchList').addEventListener('click', (e) => {
       const btn = e.target.closest('.swatch-btn');
       if (!btn) return;
-      addColor(btn.dataset.name, btn.dataset.hex);
+      addColor(btn.dataset.name);
       document.getElementById('quickColorPanel').classList.add('hidden');
     });
-    document.getElementById('btnConfirmAddColor').addEventListener('click', () => {
+    const confirmCustomColor = () => {
       const nameInput = document.getElementById('customColorName');
-      const hexInput = document.getElementById('customColorHex');
       const name = nameInput.value.trim();
       if (!name) {
         showToast('Digite o nome da cor.');
         nameInput.focus();
         return;
       }
-      addColor(name, hexInput.value);
+      addColor(name);
       nameInput.value = '';
       document.getElementById('quickColorPanel').classList.add('hidden');
+    };
+    document.getElementById('btnConfirmAddColor').addEventListener('click', confirmCustomColor);
+    document.getElementById('customColorName').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmCustomColor();
+      }
     });
 
     // Add / remove size
@@ -1182,8 +1190,8 @@
       showToast('Exceções de todas as lojas limpas.');
     });
 
-    // View toggle & size tabs & color tabs
-    document.querySelectorAll('.view-btn').forEach((btn) => {
+    // View toggle & size tabs & color tabs (scoped to Distribuição)
+    document.querySelectorAll('#module-distribuicao .view-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.activeView = btn.dataset.view;
         renderResults();
@@ -1435,6 +1443,410 @@
         renderResults();
       }
     });
+
+    bindSavedModalEvents();
+  }
+
+  // ==================== Separações Salvas (15 dias) ====================
+  function formatSavedTimestamp(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm} às ${hh}:${mi}`;
+  }
+
+  function updateSavedCountBadge() {
+    const records = HISTORY ? HISTORY.loadSavedSeparations() : [];
+    const badge = document.getElementById('savedSeparationsCount');
+    if (badge) {
+      badge.textContent = String(records.length);
+      badge.classList.toggle('hidden', records.length === 0);
+    }
+    return records;
+  }
+
+  function handleSaveSeparation() {
+    if (!HISTORY) return;
+    const modelEl = document.getElementById('modelNameInput');
+    const cleanName = (state.modelName || '').replace(/\s+/g, ' ').trim();
+    if (!cleanName) {
+      if (modelEl) {
+        modelEl.classList.add('input-attention');
+        modelEl.focus();
+        setTimeout(() => modelEl.classList.remove('input-attention'), 1800);
+      }
+      showToast('Digite o nome do modelo antes de salvar (ex: Short Francielly).');
+      return;
+    }
+
+    const fullRes = lastResult || ENGINE.calculateFullBatchDistribution(state);
+    if (fullRes.totalProduced <= 0 && fullRes.totalDistributed <= 0) {
+      showToast('Informe as quantidades antes de salvar a separação.');
+      return;
+    }
+
+    const cat = DATA.getCategoryById(state.categoryId);
+    const record = HISTORY.buildSeparationRecord({
+      modelName: cleanName,
+      categoryId: state.categoryId,
+      categoryName: cat ? cat.name : '',
+      batchState: state,
+      fullResult: fullRes,
+    });
+    HISTORY.addSeparationRecord(record);
+    updateSavedCountBadge();
+    showToast(`Separação "${record.modelName}" salva! (guardada por 15 dias)`);
+  }
+
+  function closeSavedSeparationsModal() {
+    const modal = document.getElementById('savedSeparationsModal');
+    if (modal) modal.classList.add('hidden');
+    viewingSeparationId = null;
+  }
+
+  function openSavedSeparationsModal() {
+    viewingSeparationId = null;
+    savedDetailStore = '';
+    savedDetailColor = '';
+    renderSavedListView();
+    document.getElementById('savedSeparationsModal').classList.remove('hidden');
+  }
+
+  function recordMatchesSearch(rec, qLower) {
+    if (!qLower) return true;
+    if ((rec.modelName || '').toLowerCase().includes(qLower)) return true;
+    if ((rec.categoryName || '').toLowerCase().includes(qLower)) return true;
+    if (Array.isArray(rec.colorTotals) && rec.colorTotals.some((c) => (c.name || '').toLowerCase().includes(qLower))) {
+      return true;
+    }
+    if (Array.isArray(rec.storeDistribution) && rec.storeDistribution.some((s) => (s.name || '').toLowerCase().includes(qLower))) {
+      return true;
+    }
+    return false;
+  }
+
+  function renderSavedListView() {
+    const listView = document.getElementById('savedListView');
+    const detailView = document.getElementById('savedDetailView');
+    const container = document.getElementById('savedListContainer');
+    const searchEl = document.getElementById('savedSearchInput');
+    if (!listView || !detailView || !container) return;
+
+    listView.classList.remove('hidden');
+    detailView.classList.add('hidden');
+
+    if (searchEl && document.activeElement !== searchEl) {
+      searchEl.value = savedSearchQuery;
+    }
+
+    const records = updateSavedCountBadge();
+    const qLower = savedSearchQuery.trim().toLowerCase();
+    const filtered = records.filter((r) => recordMatchesSearch(r, qLower));
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<div class="saved-empty-state">${
+        records.length === 0
+          ? 'Nenhuma separação salva nos últimos 15 dias. Preencha o nome do modelo acima e clique em "Salvar separação".'
+          : 'Nenhuma separação encontrada para esta busca.'
+      }</div>`;
+      return;
+    }
+
+    container.innerHTML = filtered
+      .map((rec) => {
+        const remDays = HISTORY.getRemainingDays(rec);
+        const colorChips = (rec.colorTotals || [])
+          .map((c) => `<span class="saved-color-chip">${escapeHtml(c.name)}: ${c.distributed}</span>`)
+          .join('');
+
+        return `
+          <article class="saved-item-card">
+            <div class="saved-item-head">
+              <div class="saved-item-title-wrap">
+                <div class="saved-item-title-row">
+                  <h4 class="saved-item-title">${escapeHtml(rec.modelName)}</h4>
+                  ${rec.categoryName ? `<span class="saved-item-cat">${escapeHtml(rec.categoryName)}</span>` : ''}
+                  <span class="saved-expire-pill">expira em ${remDays}d</span>
+                </div>
+                <div class="saved-item-meta">
+                  Salva em ${escapeHtml(formatSavedTimestamp(rec.savedAt))} ·
+                  <strong>${rec.totalDistributed}</strong> pçs distribuídas (${rec.totalProduced} prod.) ·
+                  ${rec.colorTotals.length} cor(es) · ${rec.storesServedCount} loja(s)
+                </div>
+              </div>
+              <div class="saved-item-actions">
+                <button type="button" class="btn btn-xs btn-primary" data-view-saved="${escapeHtml(rec.id)}">👁️ Ver detalhes</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-restore-saved="${escapeHtml(rec.id)}">↩ Carregar</button>
+                <button type="button" class="btn-danger-icon" data-delete-saved="${escapeHtml(rec.id)}" title="Excluir registro">&times;</button>
+              </div>
+            </div>
+            ${colorChips ? `<div class="saved-color-chips">${colorChips}</div>` : ''}
+          </article>`;
+      })
+      .join('');
+  }
+
+  function openSavedDetail(recordId) {
+    const records = updateSavedCountBadge();
+    const rec = records.find((r) => r.id === recordId);
+    if (!rec) {
+      renderSavedListView();
+      return;
+    }
+    viewingSeparationId = recordId;
+    savedDetailStore = '';
+    savedDetailColor = '';
+    renderSavedDetailView(rec);
+  }
+
+  function renderSavedDetailView(rec) {
+    const listView = document.getElementById('savedListView');
+    const detailView = document.getElementById('savedDetailView');
+    const contentEl = document.getElementById('savedDetailContent');
+    if (!listView || !detailView || !contentEl) return;
+
+    listView.classList.add('hidden');
+    detailView.classList.remove('hidden');
+
+    document.getElementById('savedDetailTitle').textContent = rec.modelName;
+    document.getElementById('savedDetailMeta').textContent =
+      `${rec.categoryName ? rec.categoryName + ' · ' : ''}Salva em ${formatSavedTimestamp(rec.savedAt)} · ` +
+      `${rec.totalDistributed} pçs · expira em ${HISTORY.getRemainingDays(rec)}d`;
+
+    const storeFilterEl = document.getElementById('savedDetailStoreFilter');
+    const colorFilterEl = document.getElementById('savedDetailColorFilter');
+
+    if (savedDetailStore && !rec.storeDistribution.some((s) => s.name === savedDetailStore)) {
+      savedDetailStore = '';
+    }
+    if (savedDetailColor && !rec.colorTotals.some((c) => c.id === savedDetailColor)) {
+      savedDetailColor = '';
+    }
+
+    storeFilterEl.innerHTML = [
+      `<option value="">Todas as lojas (${rec.storeDistribution.length})</option>`,
+      ...rec.storeDistribution.map(
+        (s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${s.total} pçs)</option>`
+      ),
+    ].join('');
+    storeFilterEl.value = savedDetailStore;
+
+    colorFilterEl.innerHTML = [
+      `<option value="">Todas as cores (${rec.colorTotals.length})</option>`,
+      ...rec.colorTotals.map(
+        (c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${c.distributed} pçs)</option>`
+      ),
+    ].join('');
+    colorFilterEl.value = savedDetailColor;
+
+    document.querySelectorAll('#savedDetailViewToggle .view-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.savedView === savedDetailMode);
+    });
+
+    const qRes = HISTORY.querySavedSeparation(rec, {
+      storeName: savedDetailStore,
+      colorId: savedDetailColor,
+    });
+
+    let highlightHtml = '';
+    if (savedDetailStore && savedDetailColor) {
+      const cObj = rec.colorTotals.find((c) => c.id === savedDetailColor);
+      highlightHtml = `<div class="saved-highlight-banner">${escapeHtml(savedDetailStore)} · ${escapeHtml(cObj ? cObj.name : savedDetailColor)}: ${qRes.matchedTotal} peça(s)</div>`;
+    }
+
+    if (qRes.stores.length === 0) {
+      contentEl.innerHTML = `${highlightHtml}<div class="saved-empty-state">Nenhuma peça encontrada para esta combinação de loja e cor.</div>`;
+      return;
+    }
+
+    if (savedDetailMode === 'matrix') {
+      const headers = qRes.colors.map((c) => `<th class="num">${escapeHtml(c.name)}</th>`).join('');
+      const rows = qRes.stores
+        .map((s) => {
+          const cols = qRes.colors
+            .map((c) => {
+              const val = (s.byColor && s.byColor[c.id]) || 0;
+              return `<td class="num">${val}</td>`;
+            })
+            .join('');
+          return `
+            <tr>
+              <td class="store-name-cell">${escapeHtml(s.name)}</td>
+              <td class="num">${formatPct(s.pct || 0)}</td>
+              ${cols}
+              <td class="num total-cell">${s.filteredTotal}</td>
+            </tr>`;
+        })
+        .join('');
+
+      const footCols = qRes.colors
+        .map((c) => {
+          const sum = qRes.stores.reduce((acc, s) => acc + ((s.byColor && s.byColor[c.id]) || 0), 0);
+          return `<td class="num">${sum}</td>`;
+        })
+        .join('');
+
+      contentEl.innerHTML = `
+        ${highlightHtml}
+        <div class="table-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>Loja</th>
+                <th class="num">% Base</th>
+                ${headers}
+                <th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+            <tfoot>
+              <tr>
+                <td>TOTAL FILTRADO</td>
+                <td></td>
+                ${footCols}
+                <td class="num total-cell">${qRes.matchedTotal}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>`;
+      return;
+    }
+
+    const cardsHtml = qRes.stores
+      .map((s) => {
+        const rowsHtml = qRes.colors
+          .map((c) => {
+            const perSize = qRes.sizes.map((sz) => (s.bySize && s.bySize[sz] && s.bySize[sz].byColor && s.bySize[sz].byColor[c.id]) || 0);
+            const rowSum = perSize.reduce((a, b) => a + b, 0);
+            if (rowSum === 0) return '';
+            return `
+              <tr>
+                <td><strong>${escapeHtml(c.name)}</strong></td>
+                ${perSize.map((v) => `<td class="num">${v}</td>`).join('')}
+                <td class="num"><strong>${rowSum}</strong></td>
+              </tr>`;
+          })
+          .filter(Boolean)
+          .join('');
+
+        return `
+          <article class="romaneio-card">
+            <div class="romaneio-card-head">
+              <span class="romaneio-store-btn" style="cursor:default;">${escapeHtml(s.name)}</span>
+              <div class="romaneio-meta">
+                <span class="romaneio-pct">${formatPct(s.pct || 0)}</span>
+                <span class="romaneio-total">${s.filteredTotal} pçs</span>
+              </div>
+            </div>
+            <table class="romaneio-mini-table">
+              <thead>
+                <tr>
+                  <th>Cor</th>
+                  ${qRes.sizes.map((sz) => `<th>${escapeHtml(sz)}</th>`).join('')}
+                  <th>Tot</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </article>`;
+      })
+      .join('');
+
+    contentEl.innerHTML = `${highlightHtml}<div class="romaneio-grid">${cardsHtml}</div>`;
+  }
+
+  function restoreSavedSeparation(recordId) {
+    if (!HISTORY) return;
+    const records = updateSavedCountBadge();
+    const rec = records.find((r) => r.id === recordId);
+    if (!rec || !rec.draftSnapshot) {
+      showToast('Separação não encontrada.');
+      return;
+    }
+
+    const snap = clone(rec.draftSnapshot);
+    state.modelName = snap.modelName || rec.modelName || '';
+    state.categoryId = snap.categoryId || state.categoryId;
+    state.sizes = Array.isArray(snap.sizes) && snap.sizes.length > 0 ? snap.sizes : ['P', 'M', 'G'];
+    state.stores = Array.isArray(snap.stores) ? snap.stores : DATA.buildStoresForCategory(state.categoryId);
+    state.colors = Array.isArray(snap.colors) ? snap.colors : [];
+    state.storePrefs = snap.storePrefs || {};
+    state.locks = snap.locks || {};
+    state.activeSizeTab = 'ALL';
+    state.activeColorId = state.colors.length > 0 ? state.colors[0].id : null;
+
+    closeSavedSeparationsModal();
+    renderAll();
+    showToast(`Separação "${rec.modelName}" carregada na bancada.`);
+  }
+
+  function bindSavedModalEvents() {
+    document.getElementById('btnSaveSeparation')?.addEventListener('click', handleSaveSeparation);
+    document.getElementById('btnOpenHistory')?.addEventListener('click', openSavedSeparationsModal);
+    document.getElementById('btnCloseSavedModal')?.addEventListener('click', closeSavedSeparationsModal);
+    document.getElementById('btnDoneSavedModal')?.addEventListener('click', closeSavedSeparationsModal);
+
+    const savedModal = document.getElementById('savedSeparationsModal');
+    savedModal?.addEventListener('click', (e) => {
+      if (e.target === savedModal) closeSavedSeparationsModal();
+    });
+
+    document.getElementById('savedSearchInput')?.addEventListener('input', (e) => {
+      savedSearchQuery = e.target.value;
+      renderSavedListView();
+    });
+
+    document.getElementById('savedListContainer')?.addEventListener('click', (e) => {
+      const viewBtn = e.target.closest('[data-view-saved]');
+      if (viewBtn) {
+        openSavedDetail(viewBtn.dataset.viewSaved);
+        return;
+      }
+      const restoreBtn = e.target.closest('[data-restore-saved]');
+      if (restoreBtn) {
+        restoreSavedSeparation(restoreBtn.dataset.restoreSaved);
+        return;
+      }
+      const delBtn = e.target.closest('[data-delete-saved]');
+      if (delBtn && HISTORY) {
+        HISTORY.deleteSeparationRecord(delBtn.dataset.deleteSaved);
+        renderSavedListView();
+        showToast('Registro excluído do histórico.');
+      }
+    });
+
+    document.getElementById('btnBackToSavedList')?.addEventListener('click', () => {
+      viewingSeparationId = null;
+      renderSavedListView();
+    });
+
+    document.getElementById('btnLoadSavedToWorkbench')?.addEventListener('click', () => {
+      if (viewingSeparationId) restoreSavedSeparation(viewingSeparationId);
+    });
+
+    document.getElementById('savedDetailStoreFilter')?.addEventListener('change', (e) => {
+      savedDetailStore = e.target.value;
+      const rec = updateSavedCountBadge().find((r) => r.id === viewingSeparationId);
+      if (rec) renderSavedDetailView(rec);
+    });
+
+    document.getElementById('savedDetailColorFilter')?.addEventListener('change', (e) => {
+      savedDetailColor = e.target.value;
+      const rec = updateSavedCountBadge().find((r) => r.id === viewingSeparationId);
+      if (rec) renderSavedDetailView(rec);
+    });
+
+    document.getElementById('savedDetailViewToggle')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.view-btn');
+      if (!btn) return;
+      savedDetailMode = btn.dataset.savedView === 'matrix' ? 'matrix' : 'romaneio';
+      const rec = updateSavedCountBadge().find((r) => r.id === viewingSeparationId);
+      if (rec) renderSavedDetailView(rec);
+    });
   }
 
   function activateModule(mod) {
@@ -1464,6 +1876,7 @@
     loadInitialState();
     bindEvents();
     renderAll();
+    updateSavedCountBadge();
 
     try {
       const savedMod = localStorage.getItem(ACTIVE_MODULE_KEY);
